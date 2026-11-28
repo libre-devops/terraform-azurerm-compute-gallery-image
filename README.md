@@ -1,58 +1,145 @@
+<!--
+  Keep the title and badges OUTSIDE the centered <div>: the Terraform Registry's markdown renderer
+  does not parse markdown inside an HTML block, so a # heading or [![badge]] in the div renders as
+  literal text on the registry. Only the logo (HTML) goes in the div.
+-->
+<div align="center">
+  <a href="https://libredevops.org">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://libredevops.org/assets/libre-devops-white.png">
+      <img alt="Libre DevOps" src="https://libredevops.org/assets/libre-devops-black.png" width="300">
+    </picture>
+  </a>
+</div>
+
+# Azure Compute Gallery image definitions
+
+Image definitions in an Azure Compute Gallery: the OS, generation, architecture and security features of a family of images, which image versions are then published into.
+
+[![CI](https://github.com/libre-devops/terraform-azurerm-compute-gallery-image/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-azurerm-compute-gallery-image/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/libre-devops/terraform-azurerm-compute-gallery-image?sort=semver&label=release)](https://github.com/libre-devops/terraform-azurerm-compute-gallery-image/releases/latest)
+[![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)
+[![License](https://img.shields.io/github/license/libre-devops/terraform-azurerm-compute-gallery-image)](./LICENSE)
+
+---
+
+## Usage
+
 ```hcl
-resource "azurerm_shared_image" "shared_image" {
-  for_each                            = { for k, v in var.images : k => v }
-  gallery_name                        = var.gallery_name
-  resource_group_name                 = var.rg_name
-  location                            = var.location
-  tags                                = var.tags
-  name                                = try(each.value.name, null)
-  description                         = try(each.value.description, null)
-  specialized                         = try(each.value.specialised, null)
-  hyper_v_generation                  = upper(try(each.value.hyper_v_generation, null))
-  os_type                             = title(each.value.os_type)
-  accelerated_network_support_enabled = try(each.value.accelerated_network_support_enabled, null)
-  eula                                = each.value.eula
-  end_of_life_date                    = each.value.end_of_life_date
-  disk_types_not_allowed              = each.value.disk_types_not_allowed
-  architecture                        = each.value.architecture
-  max_recommended_vcpu_count          = each.value.max_recommended_vcpu_count
-  min_recommended_vcpu_count          = each.value.min_recommended_vcpu_count
-  max_recommended_memory_in_gb        = each.value.max_recommended_memory_in_gb
-  min_recommended_memory_in_gb        = each.value.min_recommended_memory_in_gb
-  release_note_uri                    = each.value.release_note_uri
-  trusted_launch_enabled              = each.value.trusted_launch_enabled
-  trusted_launch_supported            = each.value.trusted_launch_supported
-  confidential_vm_enabled             = each.value.confidential_vm_enabled
-  confidential_vm_supported           = each.value.confidential_vm_supported
+module "gallery" {
+  source  = "libre-devops/compute-gallery/azurerm"
+  version = "~> 5.0"
 
-  dynamic "identifier" {
-    for_each = each.value.identifier != null ? [each.value.identifier] : []
-    content {
-      offer     = identifier.value.offer
-      publisher = identifier.value.publisher
-      sku       = identifier.value.sku
-    }
-  }
+  name              = "galldouksprd01"
+  location          = "uksouth"
+  resource_group_id = module.rg.ids["rg-ldo-uks-prd-images"]
+}
 
-  dynamic "purchase_plan" {
-    for_each = each.value.purchase_plan != null ? [each.value.purchase_plan] : []
-    content {
-      name      = purchase_plan.value.name
-      publisher = purchase_plan.value.publisher
-      product   = purchase_plan.value.product
+module "images" {
+  source  = "libre-devops/compute-gallery-image/azurerm"
+  version = "~> 5.0"
+
+  gallery_id = module.gallery.id
+  location   = "uksouth"
+
+  images = {
+    "ubuntu-24.04" = {
+      os_type                  = "Linux"
+      identifier               = { publisher = "libre-devops", offer = "ubuntu", sku = "24.04-cis-l1" }
+      hyper_v_generation       = "V2"
+      trusted_launch_supported = true
     }
   }
 }
 ```
+
+`images` is keyed by the image definition's name. Each needs `os_type` and an `identifier` (a
+publisher, offer and sku unique in the gallery); every other argument of `azurerm_shared_image` is
+optional and left to Azure's default when unset. An image version is then published into a
+definition by name, usually by the tool that builds it: Packer's `azure-arm` builder takes the
+gallery, the definition and a version number as `shared_image_gallery_destination`. A VM boots from
+the definition's id (`ids` output) to get its latest version.
+
+The module validates what Azure fixes: the OS type, the Hyper-V generation, the architecture, the
+disk types that can be disallowed, and that an image supports at most one of trusted launch and
+confidential VMs, which both need generation 2. A check warns in the plan when an image definition
+is past its `end_of_life_date`.
+
+## Upgrading from 1.x
+
+5.0.0 is a rewrite on the Libre DevOps module template, for azurerm 5, and its major version now
+follows azurerm's.
+
+| 1.x | 5.x |
+| --- | --- |
+| `gallery_name` and `rg_name` | `gallery_id`, the gallery's id (the compute-gallery module's `id`) |
+| `images`, a list with a `name` in each | `images`, a map keyed by name |
+| `location` defaulted to `uksouth` | `location` is required |
+| `tags` applied to every image, required | `tags` defaults to none, and each image may add its own `tags` |
+| `hyper_v_generation` defaulted to `V2`, `architecture` to `x64`, `specialized` to `false` | unset means Azure's defaults (`V1`, `x64`, generalised); set `hyper_v_generation = "V2"` to keep generation 2 |
+| values were case-corrected (`linux`, `v2`) | values must be exact: `Linux` or `Windows`, `V1` or `V2`, `x64` or `Arm64` |
+| `accelerated_network_support_enabled` was a string | it is a boolean |
+| `disk_types_not_allowed` was a list | it is a set |
+| not exposed | `disk_controller_type_nvme_enabled`, `hibernation_enabled`, `privacy_statement_uri`, `timeouts` |
+
+To keep existing definitions, move them in state:
+`terraform state mv 'module.<name>.azurerm_shared_image.shared_image["<index>"]' 'module.<name>.azurerm_shared_image.this["<image name>"]'`.
+
+## Examples
+
+- [`examples/minimal`](./examples/minimal): one Linux image definition with the required inputs.
+- [`examples/complete`](./examples/complete): two generation 2 definitions, with every option set on one.
+
+## Developing
+
+Local work needs **PowerShell 7+** and **[`just`](https://github.com/casey/just)**, because the recipes
+wrap the [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers)
+PowerShell module (the same engine the `libre-devops/terraform-azure` action runs in CI). Install
+just with `brew install just`, or `uv tool add rust-just` then `uv run just <recipe>`.
+
+Run `just` to list recipes: `just update-ldo-pwsh` (install or force-update LibreDevOpsHelpers from
+PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSScriptAnalyzer only),
+`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
+plan/apply/destroy recipes mirror the action, including the storage firewall dance; `just e2e`
+applies an example then always destroys it, defaulting to `minimal`, so nothing is left running).
+Releasing is also `just`:
+`just increment-release [patch|minor|major]` bumps, tags, and publishes a GitHub release, and the
+Terraform Registry picks up the tag.
+
+## Security scan exceptions
+
+This module is scanned with [Trivy](https://github.com/aquasecurity/trivy); HIGH and CRITICAL
+findings fail the build. Any waiver is a deliberate, reviewed decision, never a way to quiet a
+finding that should be fixed. Waivers live in [`.trivyignore.yaml`](./.trivyignore.yaml) (the
+machine-applied source of truth, passed to Trivy with `--ignorefile`) and are mirrored in the table
+below so the reason is auditable.
+
+| Trivy ID | Resource | Finding | Justification |
+|----------|----------|---------|---------------|
+| _None_   |          |         |               |
+
+To add an exception: add an entry to `.trivyignore.yaml` (`id`, optional `paths` to scope it, and a
+`statement` recording why), then add a matching row here. Where the finding is out of this module's
+scope, point the justification at the Libre DevOps module that does address it (for example the
+private-endpoint module). Both the file and this table are reviewed in the pull request.
+
+## Reference
+
+The Requirements, Providers, Inputs, Outputs, and Resources below are generated by `terraform-docs`.
+
+<!-- BEGIN_TF_DOCS -->
 ## Requirements
 
-No requirements.
+| Name | Version |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
+| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | n/a |
+| ---- | ------- |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Modules
 
@@ -61,24 +148,25 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
-| [azurerm_shared_image.shared_image](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/shared_image) | resource |
+| ---- | ---- |
+| [azurerm_shared_image.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/shared_image) | resource |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
-| <a name="input_gallery_name"></a> [gallery\_name](#input\_gallery\_name) | The name of the shared image gallery | `string` | n/a | yes |
-| <a name="input_images"></a> [images](#input\_images) | The block used to create 1 or more images | <pre>list(object({<br>    name                                = string<br>    description                         = optional(string)<br>    specialized                         = optional(bool, false)<br>    hyper_v_generation                  = optional(string, "V2")<br>    os_type                             = optional(string)<br>    accelerated_network_support_enabled = optional(string)<br>    disk_types_not_allowed              = optional(list(string))<br>    end_of_life_date                    = optional(string)<br>    eula                                = optional(string)<br>    architecture                        = optional(string, "x64")<br>    max_recommended_vcpu_count          = optional(number)<br>    min_recommended_vcpu_count          = optional(number)<br>    max_recommended_memory_in_gb        = optional(number)<br>    min_recommended_memory_in_gb        = optional(number)<br>    privacy_statement_uri               = optional(string)<br>    release_note_uri                    = optional(string)<br>    trusted_launch_supported            = optional(bool)<br>    trusted_launch_enabled              = optional(bool)<br>    confidential_vm_supported           = optional(bool)<br>    confidential_vm_enabled             = optional(bool)<br>    identifier = object({<br>      offer     = string<br>      publisher = string<br>      sku       = string<br>    })<br>    purchase_plan = optional(object({<br>      name      = string<br>      publisher = optional(string)<br>      product   = optional(string)<br>    }))<br>  }))</pre> | n/a | yes |
-| <a name="input_location"></a> [location](#input\_location) | The name of the location | `string` | `"uksouth"` | no |
-| <a name="input_rg_name"></a> [rg\_name](#input\_rg\_name) | The name of the resource group | `string` | n/a | yes |
-| <a name="input_tags"></a> [tags](#input\_tags) | The tags to be applied | `map(string)` | n/a | yes |
+| ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_gallery_id"></a> [gallery\_id](#input\_gallery\_id) | The id of the Azure Compute Gallery the image definitions belong to (the compute-gallery module's id output). Its name and resource group are parsed from it. | `string` | n/a | yes |
+| <a name="input_images"></a> [images](#input\_images) | Image definitions, keyed by name (1 to 80 letters, digits, hyphens, underscores and periods,<br/>starting and ending with a letter or digit). Each needs os\_type (Linux or Windows) and an<br/>identifier, the publisher, offer and sku that are unique within the gallery. Everything else is<br/>optional and left to Azure's default when unset:<br/><br/>- hyper\_v\_generation: V1 (the default) or V2. Trusted launch and confidential VMs need V2.<br/>- architecture: x64 (the default) or Arm64.<br/>- specialized: true for images that keep machine-specific state (no generalisation).<br/>- trusted\_launch\_supported or trusted\_launch\_enabled, confidential\_vm\_supported or<br/>  confidential\_vm\_enabled: at most one of the four.<br/>- accelerated\_network\_support\_enabled, disk\_controller\_type\_nvme\_enabled, hibernation\_enabled.<br/>- disk\_types\_not\_allowed: any of Standard\_LRS and Premium\_LRS.<br/>- min\_ and max\_recommended\_vcpu\_count and \_memory\_in\_gb: sizing hints shown to users.<br/>- description, eula, privacy\_statement\_uri, release\_note\_uri, and end\_of\_life\_date (RFC 3339,<br/>  for example 2031-05-31T00:00:00Z), after which the module warns in the plan.<br/>- purchase\_plan: name, and optionally publisher and product, for images from Marketplace plans.<br/>- tags: merged over the module's tags.<br/>- timeouts: create, read, update and delete; unset keys use the provider's defaults. | <pre>map(object({<br/>    os_type = string<br/>    identifier = object({<br/>      publisher = string<br/>      offer     = string<br/>      sku       = string<br/>    })<br/>    hyper_v_generation                  = optional(string)<br/>    architecture                        = optional(string)<br/>    specialized                         = optional(bool)<br/>    description                         = optional(string)<br/>    accelerated_network_support_enabled = optional(bool)<br/>    disk_controller_type_nvme_enabled   = optional(bool)<br/>    disk_types_not_allowed              = optional(set(string))<br/>    hibernation_enabled                 = optional(bool)<br/>    trusted_launch_supported            = optional(bool)<br/>    trusted_launch_enabled              = optional(bool)<br/>    confidential_vm_supported           = optional(bool)<br/>    confidential_vm_enabled             = optional(bool)<br/>    min_recommended_vcpu_count          = optional(number)<br/>    max_recommended_vcpu_count          = optional(number)<br/>    min_recommended_memory_in_gb        = optional(number)<br/>    max_recommended_memory_in_gb        = optional(number)<br/>    eula                                = optional(string)<br/>    privacy_statement_uri               = optional(string)<br/>    release_note_uri                    = optional(string)<br/>    end_of_life_date                    = optional(string)<br/>    purchase_plan = optional(object({<br/>      name      = string<br/>      publisher = optional(string)<br/>      product   = optional(string)<br/>    }))<br/>    tags = optional(map(string))<br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      update = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/>  }))</pre> | n/a | yes |
+| <a name="input_location"></a> [location](#input\_location) | The Azure region for the image definitions, which must be the gallery's region, for example uksouth. | `string` | n/a | yes |
+| <a name="input_tags"></a> [tags](#input\_tags) | Tags for every image definition; an image's own tags are merged over them. | `map(string)` | `{}` | no |
 
 ## Outputs
 
 | Name | Description |
-|------|-------------|
-| <a name="output_image_gallery_name"></a> [image\_gallery\_name](#output\_image\_gallery\_name) | The gallery name of the image |
-| <a name="output_image_id"></a> [image\_id](#output\_image\_id) | The id of the image |
-| <a name="output_image_name"></a> [image\_name](#output\_image\_name) | The name of the image |
-| <a name="output_image_resource_group_name"></a> [image\_resource\_group\_name](#output\_image\_resource\_group\_name) | The rg name of the image |
+| ---- | ----------- |
+| <a name="output_gallery_name"></a> [gallery\_name](#output\_gallery\_name) | The name of the gallery the image definitions belong to. |
+| <a name="output_identifiers"></a> [identifiers](#output\_identifiers) | Map of image definition name to its publisher, offer and sku. |
+| <a name="output_ids"></a> [ids](#output\_ids) | Map of image definition name to its id, which VMs and image builders refer to. |
+| <a name="output_names"></a> [names](#output\_names) | Map of image definition name to its name. |
+| <a name="output_resource_group_name"></a> [resource\_group\_name](#output\_resource\_group\_name) | The name of the gallery's resource group, where the image definitions are. |
+<!-- END_TF_DOCS -->

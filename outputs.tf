@@ -1,19 +1,24 @@
-output "image_gallery_name" {
-  description = "The gallery name of the image"
-  value       = { for k, v in azurerm_shared_image.shared_image : k => v.gallery_name }
+output "gallery_name" {
+  description = "The name of the gallery the image definitions belong to."
+  value       = local.gallery.resource_name
 }
 
-output "image_id" {
-  description = "The id of the image"
-  value       = { for k, v in azurerm_shared_image.shared_image : k => v.id }
+output "identifiers" {
+  description = "Map of image definition name to its publisher, offer and sku."
+  value       = { for k, v in azurerm_shared_image.this : k => v.identifier[0] }
 }
 
-output "image_name" {
-  description = "The name of the image"
-  value       = { for k, v in azurerm_shared_image.shared_image : k => v.name }
+output "ids" {
+  description = "Map of image definition name to its id, which VMs and image builders refer to."
+  value       = { for k, v in azurerm_shared_image.this : k => v.id }
 }
 
-output "image_resource_group_name" {
-  description = "The rg name of the image"
-  value       = { for k, v in azurerm_shared_image.shared_image : k => v.resource_group_name }
+output "names" {
+  description = "Map of image definition name to its name."
+  value       = { for k, v in azurerm_shared_image.this : k => v.name }
+}
+
+output "resource_group_name" {
+  description = "The name of the gallery's resource group, where the image definitions are."
+  value       = local.gallery.resource_group_name
 }
