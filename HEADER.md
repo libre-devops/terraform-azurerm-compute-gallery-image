@@ -44,10 +44,8 @@ module "images" {
 
   images = {
     "ubuntu-24.04" = {
-      os_type                  = "Linux"
-      identifier               = { publisher = "libre-devops", offer = "ubuntu", sku = "24.04-cis-l1" }
-      hyper_v_generation       = "V2"
-      trusted_launch_supported = true
+      os_type    = "Linux"
+      identifier = { publisher = "libre-devops", offer = "ubuntu", sku = "24.04-cis-l1" }
     }
   }
 }
@@ -55,7 +53,10 @@ module "images" {
 
 `images` is keyed by the image definition's name. Each needs `os_type` and an `identifier` (a
 publisher, offer and sku unique in the gallery); every other argument of `azurerm_shared_image` is
-optional and left to Azure's default when unset. An image version is then published into a
+optional, with modern defaults the caller can override: generation 2, x64, generalised,
+accelerated networking supported, and trusted launch supported (Secure Boot and a vTPM) unless
+another security type is chosen or the image is generation 1. Set `trusted_launch_supported = false`
+to turn trusted launch off. An image version is then published into a
 definition by name, usually by the tool that builds it: Packer's `azure-arm` builder takes the
 gallery, the definition and a version number as `shared_image_gallery_destination`. A VM boots from
 the definition's id (`ids` output) to get its latest version.
@@ -76,7 +77,7 @@ follows azurerm's.
 | `images`, a list with a `name` in each | `images`, a map keyed by name |
 | `location` defaulted to `uksouth` | `location` is required |
 | `tags` applied to every image, required | `tags` defaults to none, and each image may add its own `tags` |
-| `hyper_v_generation` defaulted to `V2`, `architecture` to `x64`, `specialized` to `false` | unset means Azure's defaults (`V1`, `x64`, generalised); set `hyper_v_generation = "V2"` to keep generation 2 |
+| `hyper_v_generation` defaulted to `V2`, `architecture` to `x64`, `specialized` to `false` | the same defaults, plus `accelerated_network_support_enabled = true` and trusted launch supported on generation 2 images unless another security type is set |
 | values were case-corrected (`linux`, `v2`) | values must be exact: `Linux` or `Windows`, `V1` or `V2`, `x64` or `Arm64` |
 | `accelerated_network_support_enabled` was a string | it is a boolean |
 | `disk_types_not_allowed` was a list | it is a set |
@@ -84,6 +85,11 @@ follows azurerm's.
 
 To keep existing definitions, move them in state:
 `terraform state mv 'module.<name>.azurerm_shared_image.shared_image["<index>"]' 'module.<name>.azurerm_shared_image.this["<image name>"]'`.
+
+5.0.0 left the generation, architecture, accelerated networking and trusted launch to Azure's
+defaults (generation 1, no trusted launch); 5.1.0 restores the 1.x defaults and adds the last two.
+An image definition made by 5.0.0 without those inputs set plans to be replaced on 5.1.0, since
+they cannot change in place: set them to the old values to keep it.
 
 ## Examples
 

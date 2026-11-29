@@ -13,14 +13,18 @@ variable "images" {
     Image definitions, keyed by name (1 to 80 letters, digits, hyphens, underscores and periods,
     starting and ending with a letter or digit). Each needs os_type (Linux or Windows) and an
     identifier, the publisher, offer and sku that are unique within the gallery. Everything else is
-    optional and left to Azure's default when unset:
+    optional, with modern defaults the caller can override:
 
-    - hyper_v_generation: V1 (the default) or V2. Trusted launch and confidential VMs need V2.
+    - hyper_v_generation: V2 (the default) or V1. Trusted launch and confidential VMs need V2.
     - architecture: x64 (the default) or Arm64.
-    - specialized: true for images that keep machine-specific state (no generalisation).
+    - specialized: false (the default, a generalised image), or true for images that keep
+      machine-specific state.
     - trusted_launch_supported or trusted_launch_enabled, confidential_vm_supported or
-      confidential_vm_enabled: at most one of the four.
-    - accelerated_network_support_enabled, disk_controller_type_nvme_enabled, hibernation_enabled.
+      confidential_vm_enabled: at most one of the four. When none is set and the image is V2,
+      trusted_launch_supported defaults to true, so VMs from it can use Secure Boot and a vTPM; set
+      trusted_launch_supported = false to turn that off.
+    - accelerated_network_support_enabled: true by default; disk_controller_type_nvme_enabled and
+      hibernation_enabled are left to Azure's default (off).
     - disk_types_not_allowed: any of Standard_LRS and Premium_LRS.
     - min_ and max_recommended_vcpu_count and _memory_in_gb: sizing hints shown to users.
     - description, eula, privacy_statement_uri, release_note_uri, and end_of_life_date (RFC 3339,
@@ -36,11 +40,11 @@ variable "images" {
       offer     = string
       sku       = string
     })
-    hyper_v_generation                  = optional(string)
-    architecture                        = optional(string)
-    specialized                         = optional(bool)
+    hyper_v_generation                  = optional(string, "V2")
+    architecture                        = optional(string, "x64")
+    specialized                         = optional(bool, false)
     description                         = optional(string)
-    accelerated_network_support_enabled = optional(bool)
+    accelerated_network_support_enabled = optional(bool, true)
     disk_controller_type_nvme_enabled   = optional(bool)
     disk_types_not_allowed              = optional(set(string))
     hibernation_enabled                 = optional(bool)
@@ -81,12 +85,12 @@ variable "images" {
   }
 
   validation {
-    condition     = alltrue([for image in values(var.images) : image.hyper_v_generation == null || contains(["V1", "V2"], coalesce(image.hyper_v_generation, "V1"))])
+    condition     = alltrue([for image in values(var.images) : contains(["V1", "V2"], image.hyper_v_generation)])
     error_message = "Each images[*].hyper_v_generation must be V1 or V2."
   }
 
   validation {
-    condition     = alltrue([for image in values(var.images) : image.architecture == null || contains(["x64", "Arm64"], coalesce(image.architecture, "x64"))])
+    condition     = alltrue([for image in values(var.images) : contains(["x64", "Arm64"], image.architecture)])
     error_message = "Each images[*].architecture must be x64 or Arm64."
   }
 
@@ -103,7 +107,7 @@ variable "images" {
   }
 
   validation {
-    condition = alltrue([for image in values(var.images) : coalesce(image.hyper_v_generation, "V1") == "V2" || !anytrue([
+    condition = alltrue([for image in values(var.images) : image.hyper_v_generation == "V2" || !anytrue([
       for flag in [image.trusted_launch_supported, image.trusted_launch_enabled, image.confidential_vm_supported, image.confidential_vm_enabled] : coalesce(flag, false)
     ])])
     error_message = "Trusted launch and confidential VM images need hyper_v_generation = \"V2\"."

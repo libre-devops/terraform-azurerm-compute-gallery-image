@@ -17,7 +17,7 @@ variables {
   }
 }
 
-run "parses_the_gallery_and_leaves_defaults_to_azure" {
+run "parses_the_gallery_and_applies_modern_defaults" {
   command = plan
 
   assert {
@@ -33,6 +33,21 @@ run "parses_the_gallery_and_leaves_defaults_to_azure" {
   assert {
     condition     = azurerm_shared_image.this["ubuntu-24.04"].identifier[0].sku == "24.04"
     error_message = "The identifier should reach the image definition."
+  }
+
+  assert {
+    condition = (
+      azurerm_shared_image.this["ubuntu-24.04"].hyper_v_generation == "V2" &&
+      azurerm_shared_image.this["ubuntu-24.04"].architecture == "x64" &&
+      azurerm_shared_image.this["ubuntu-24.04"].specialized == false &&
+      azurerm_shared_image.this["ubuntu-24.04"].accelerated_network_support_enabled == true
+    )
+    error_message = "An image should default to generation 2, x64, generalised, with accelerated networking."
+  }
+
+  assert {
+    condition     = azurerm_shared_image.this["ubuntu-24.04"].trusted_launch_supported == true
+    error_message = "A generation 2 image with no security type chosen should support trusted launch by default."
   }
 
   assert {
@@ -133,6 +148,7 @@ run "rejects_trusted_launch_on_generation_1" {
       "ubuntu-24.04" = {
         os_type                  = "Linux"
         identifier               = { publisher = "libre-devops", offer = "ubuntu", sku = "24.04" }
+        hyper_v_generation       = "V1"
         trusted_launch_supported = true
       }
     }
@@ -172,4 +188,43 @@ run "rejects_an_unknown_os_type" {
   }
 
   expect_failures = [var.images]
+}
+
+run "trusted_launch_default_gives_way" {
+  command = plan
+
+  variables {
+    images = {
+      "gen1" = {
+        os_type            = "Linux"
+        identifier         = { publisher = "libre-devops", offer = "ubuntu", sku = "gen1" }
+        hyper_v_generation = "V1"
+      }
+      "confidential" = {
+        os_type                   = "Linux"
+        identifier                = { publisher = "libre-devops", offer = "ubuntu", sku = "cvm" }
+        confidential_vm_supported = true
+      }
+      "opted-out" = {
+        os_type                  = "Linux"
+        identifier               = { publisher = "libre-devops", offer = "ubuntu", sku = "plain" }
+        trusted_launch_supported = false
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_shared_image.this["gen1"].trusted_launch_supported == null
+    error_message = "A generation 1 image should not default to trusted launch."
+  }
+
+  assert {
+    condition     = azurerm_shared_image.this["confidential"].trusted_launch_supported == null && azurerm_shared_image.this["confidential"].confidential_vm_supported == true
+    error_message = "Choosing a confidential VM image should leave trusted launch unset."
+  }
+
+  assert {
+    condition     = azurerm_shared_image.this["opted-out"].trusted_launch_supported == false
+    error_message = "An explicit trusted_launch_supported = false should win over the default."
+  }
 }

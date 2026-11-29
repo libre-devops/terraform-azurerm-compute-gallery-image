@@ -44,10 +44,8 @@ module "images" {
 
   images = {
     "ubuntu-24.04" = {
-      os_type                  = "Linux"
-      identifier               = { publisher = "libre-devops", offer = "ubuntu", sku = "24.04-cis-l1" }
-      hyper_v_generation       = "V2"
-      trusted_launch_supported = true
+      os_type    = "Linux"
+      identifier = { publisher = "libre-devops", offer = "ubuntu", sku = "24.04-cis-l1" }
     }
   }
 }
@@ -55,7 +53,10 @@ module "images" {
 
 `images` is keyed by the image definition's name. Each needs `os_type` and an `identifier` (a
 publisher, offer and sku unique in the gallery); every other argument of `azurerm_shared_image` is
-optional and left to Azure's default when unset. An image version is then published into a
+optional, with modern defaults the caller can override: generation 2, x64, generalised,
+accelerated networking supported, and trusted launch supported (Secure Boot and a vTPM) unless
+another security type is chosen or the image is generation 1. Set `trusted_launch_supported = false`
+to turn trusted launch off. An image version is then published into a
 definition by name, usually by the tool that builds it: Packer's `azure-arm` builder takes the
 gallery, the definition and a version number as `shared_image_gallery_destination`. A VM boots from
 the definition's id (`ids` output) to get its latest version.
@@ -76,7 +77,7 @@ follows azurerm's.
 | `images`, a list with a `name` in each | `images`, a map keyed by name |
 | `location` defaulted to `uksouth` | `location` is required |
 | `tags` applied to every image, required | `tags` defaults to none, and each image may add its own `tags` |
-| `hyper_v_generation` defaulted to `V2`, `architecture` to `x64`, `specialized` to `false` | unset means Azure's defaults (`V1`, `x64`, generalised); set `hyper_v_generation = "V2"` to keep generation 2 |
+| `hyper_v_generation` defaulted to `V2`, `architecture` to `x64`, `specialized` to `false` | the same defaults, plus `accelerated_network_support_enabled = true` and trusted launch supported on generation 2 images unless another security type is set |
 | values were case-corrected (`linux`, `v2`) | values must be exact: `Linux` or `Windows`, `V1` or `V2`, `x64` or `Arm64` |
 | `accelerated_network_support_enabled` was a string | it is a boolean |
 | `disk_types_not_allowed` was a list | it is a set |
@@ -84,6 +85,11 @@ follows azurerm's.
 
 To keep existing definitions, move them in state:
 `terraform state mv 'module.<name>.azurerm_shared_image.shared_image["<index>"]' 'module.<name>.azurerm_shared_image.this["<image name>"]'`.
+
+5.0.0 left the generation, architecture, accelerated networking and trusted launch to Azure's
+defaults (generation 1, no trusted launch); 5.1.0 restores the 1.x defaults and adds the last two.
+An image definition made by 5.0.0 without those inputs set plans to be replaced on 5.1.0, since
+they cannot change in place: set them to the old values to keep it.
 
 ## Examples
 
@@ -157,7 +163,7 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_gallery_id"></a> [gallery\_id](#input\_gallery\_id) | The id of the Azure Compute Gallery the image definitions belong to (the compute-gallery module's id output). Its name and resource group are parsed from it. | `string` | n/a | yes |
-| <a name="input_images"></a> [images](#input\_images) | Image definitions, keyed by name (1 to 80 letters, digits, hyphens, underscores and periods,<br/>starting and ending with a letter or digit). Each needs os\_type (Linux or Windows) and an<br/>identifier, the publisher, offer and sku that are unique within the gallery. Everything else is<br/>optional and left to Azure's default when unset:<br/><br/>- hyper\_v\_generation: V1 (the default) or V2. Trusted launch and confidential VMs need V2.<br/>- architecture: x64 (the default) or Arm64.<br/>- specialized: true for images that keep machine-specific state (no generalisation).<br/>- trusted\_launch\_supported or trusted\_launch\_enabled, confidential\_vm\_supported or<br/>  confidential\_vm\_enabled: at most one of the four.<br/>- accelerated\_network\_support\_enabled, disk\_controller\_type\_nvme\_enabled, hibernation\_enabled.<br/>- disk\_types\_not\_allowed: any of Standard\_LRS and Premium\_LRS.<br/>- min\_ and max\_recommended\_vcpu\_count and \_memory\_in\_gb: sizing hints shown to users.<br/>- description, eula, privacy\_statement\_uri, release\_note\_uri, and end\_of\_life\_date (RFC 3339,<br/>  for example 2031-05-31T00:00:00Z), after which the module warns in the plan.<br/>- purchase\_plan: name, and optionally publisher and product, for images from Marketplace plans.<br/>- tags: merged over the module's tags.<br/>- timeouts: create, read, update and delete; unset keys use the provider's defaults. | <pre>map(object({<br/>    os_type = string<br/>    identifier = object({<br/>      publisher = string<br/>      offer     = string<br/>      sku       = string<br/>    })<br/>    hyper_v_generation                  = optional(string)<br/>    architecture                        = optional(string)<br/>    specialized                         = optional(bool)<br/>    description                         = optional(string)<br/>    accelerated_network_support_enabled = optional(bool)<br/>    disk_controller_type_nvme_enabled   = optional(bool)<br/>    disk_types_not_allowed              = optional(set(string))<br/>    hibernation_enabled                 = optional(bool)<br/>    trusted_launch_supported            = optional(bool)<br/>    trusted_launch_enabled              = optional(bool)<br/>    confidential_vm_supported           = optional(bool)<br/>    confidential_vm_enabled             = optional(bool)<br/>    min_recommended_vcpu_count          = optional(number)<br/>    max_recommended_vcpu_count          = optional(number)<br/>    min_recommended_memory_in_gb        = optional(number)<br/>    max_recommended_memory_in_gb        = optional(number)<br/>    eula                                = optional(string)<br/>    privacy_statement_uri               = optional(string)<br/>    release_note_uri                    = optional(string)<br/>    end_of_life_date                    = optional(string)<br/>    purchase_plan = optional(object({<br/>      name      = string<br/>      publisher = optional(string)<br/>      product   = optional(string)<br/>    }))<br/>    tags = optional(map(string))<br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      update = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/>  }))</pre> | n/a | yes |
+| <a name="input_images"></a> [images](#input\_images) | Image definitions, keyed by name (1 to 80 letters, digits, hyphens, underscores and periods,<br/>starting and ending with a letter or digit). Each needs os\_type (Linux or Windows) and an<br/>identifier, the publisher, offer and sku that are unique within the gallery. Everything else is<br/>optional, with modern defaults the caller can override:<br/><br/>- hyper\_v\_generation: V2 (the default) or V1. Trusted launch and confidential VMs need V2.<br/>- architecture: x64 (the default) or Arm64.<br/>- specialized: false (the default, a generalised image), or true for images that keep<br/>  machine-specific state.<br/>- trusted\_launch\_supported or trusted\_launch\_enabled, confidential\_vm\_supported or<br/>  confidential\_vm\_enabled: at most one of the four. When none is set and the image is V2,<br/>  trusted\_launch\_supported defaults to true, so VMs from it can use Secure Boot and a vTPM; set<br/>  trusted\_launch\_supported = false to turn that off.<br/>- accelerated\_network\_support\_enabled: true by default; disk\_controller\_type\_nvme\_enabled and<br/>  hibernation\_enabled are left to Azure's default (off).<br/>- disk\_types\_not\_allowed: any of Standard\_LRS and Premium\_LRS.<br/>- min\_ and max\_recommended\_vcpu\_count and \_memory\_in\_gb: sizing hints shown to users.<br/>- description, eula, privacy\_statement\_uri, release\_note\_uri, and end\_of\_life\_date (RFC 3339,<br/>  for example 2031-05-31T00:00:00Z), after which the module warns in the plan.<br/>- purchase\_plan: name, and optionally publisher and product, for images from Marketplace plans.<br/>- tags: merged over the module's tags.<br/>- timeouts: create, read, update and delete; unset keys use the provider's defaults. | <pre>map(object({<br/>    os_type = string<br/>    identifier = object({<br/>      publisher = string<br/>      offer     = string<br/>      sku       = string<br/>    })<br/>    hyper_v_generation                  = optional(string, "V2")<br/>    architecture                        = optional(string, "x64")<br/>    specialized                         = optional(bool, false)<br/>    description                         = optional(string)<br/>    accelerated_network_support_enabled = optional(bool, true)<br/>    disk_controller_type_nvme_enabled   = optional(bool)<br/>    disk_types_not_allowed              = optional(set(string))<br/>    hibernation_enabled                 = optional(bool)<br/>    trusted_launch_supported            = optional(bool)<br/>    trusted_launch_enabled              = optional(bool)<br/>    confidential_vm_supported           = optional(bool)<br/>    confidential_vm_enabled             = optional(bool)<br/>    min_recommended_vcpu_count          = optional(number)<br/>    max_recommended_vcpu_count          = optional(number)<br/>    min_recommended_memory_in_gb        = optional(number)<br/>    max_recommended_memory_in_gb        = optional(number)<br/>    eula                                = optional(string)<br/>    privacy_statement_uri               = optional(string)<br/>    release_note_uri                    = optional(string)<br/>    end_of_life_date                    = optional(string)<br/>    purchase_plan = optional(object({<br/>      name      = string<br/>      publisher = optional(string)<br/>      product   = optional(string)<br/>    }))<br/>    tags = optional(map(string))<br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      update = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/>  }))</pre> | n/a | yes |
 | <a name="input_location"></a> [location](#input\_location) | The Azure region for the image definitions, which must be the gallery's region, for example uksouth. | `string` | n/a | yes |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags for every image definition; an image's own tags are merged over them. | `map(string)` | `{}` | no |
 

@@ -29,10 +29,16 @@ resource "azurerm_shared_image" "this" {
   disk_controller_type_nvme_enabled   = each.value.disk_controller_type_nvme_enabled
   disk_types_not_allowed              = each.value.disk_types_not_allowed
   hibernation_enabled                 = each.value.hibernation_enabled
-  trusted_launch_supported            = each.value.trusted_launch_supported
-  trusted_launch_enabled              = each.value.trusted_launch_enabled
-  confidential_vm_supported           = each.value.confidential_vm_supported
-  confidential_vm_enabled             = each.value.confidential_vm_enabled
+  # Trusted launch is supported by default on a generation 2 image when the caller chose no security
+  # type, so VMs from it can use Secure Boot and a vTPM; an explicit value always wins.
+  trusted_launch_supported = each.value.trusted_launch_supported != null ? each.value.trusted_launch_supported : (
+    each.value.hyper_v_generation == "V2" && alltrue([
+      for flag in [each.value.trusted_launch_enabled, each.value.confidential_vm_supported, each.value.confidential_vm_enabled] : flag == null
+    ]) ? true : null
+  )
+  trusted_launch_enabled    = each.value.trusted_launch_enabled
+  confidential_vm_supported = each.value.confidential_vm_supported
+  confidential_vm_enabled   = each.value.confidential_vm_enabled
 
   min_recommended_vcpu_count   = each.value.min_recommended_vcpu_count
   max_recommended_vcpu_count   = each.value.max_recommended_vcpu_count
